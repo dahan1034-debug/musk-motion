@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Musk Motion — preview studio</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  @font-face { font-family: 'Anton'; src: url('/assets/fonts/Anton-Regular.ttf'); }
+  @font-face { font-family: 'ArchivoBlack'; src: url('/assets/fonts/ArchivoBlack-Regular.ttf'); }
+  @font-face { font-family: 'BebasNeue'; src: url('/assets/fonts/BebasNeue-Regular.ttf'); }
+  @font-face { font-family: 'Inter'; src: url('/assets/fonts/Inter-Regular.ttf'); }
+  @font-face { font-family: 'SpaceMono'; src: url('/assets/fonts/SpaceMono-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'SpaceMono'; src: url('/assets/fonts/SpaceMono-Bold.ttf'); font-weight: 700; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #141414; color: #F1ECE4; font: 15px/1.4 Inter, Arial, sans-serif; }
+  header { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 14px 20px; border-bottom: 1px solid #2a2a2a; }
+  header b { font-family: Anton, Impact, sans-serif; letter-spacing: .04em; font-size: 22px; font-weight: 400; color: #FF6A13; }
+  select, button { background: #242424; color: #F1ECE4; border: 1px solid #3a3a3a; border-radius: 6px; padding: 8px 12px; font: inherit; cursor: pointer; }
+  button.on { background: #E3241B; border-color: #E3241B; color: #fff; }
+  main { display: flex; justify-content: center; padding: 18px; }
+  #stage { max-height: calc(100vh - 170px); max-width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,.6); background: #000; }
+  footer { display: flex; gap: 14px; align-items: center; padding: 0 20px 18px; flex-wrap: wrap; }
+  #scrub { flex: 1; min-width: 220px; }
+  .mono { font-family: SpaceMono, monospace; font-size: 13px; color: #9a9a9a; }
+</style>
+</head>
+<body>
+<header>
+  <b>MUSK MOTION</b><span class="mono">preview studio</span>
+  <select id="project"></select>
+  <button id="play">Pause</button>
+  <button id="guides">Safe guides</button>
+  <span id="meta" class="mono"></span>
+</header>
+<main><canvas id="stage"></canvas></main>
+<footer>
+  <input id="scrub" type="range" min="0" max="1" step="0.001" value="0">
+  <span id="time" class="mono">0.00s</span>
+</footer>
+<script src="/engine/core.js"></script>
+<script src="/engine/textures.js"></script>
+<script src="/engine/shapes.js"></script>
+<script src="/engine/kinetic.js"></script>
+<script src="/engine/transitions.js"></script>
+<script src="/engine/director.js"></script>
+<script src="/api/lib"></script>
+<script>
+(async () => {
+  await document.fonts.ready;
+  const canvas = document.getElementById('stage'), ctx = canvas.getContext('2d');
+  const sel = document.getElementById('project'), scrub = document.getElementById('scrub');
+  const playBtn = document.getElementById('play'), guideBtn = document.getElementById('guides');
+  const timeEl = document.getElementById('time'), metaEl = document.getElementById('meta');
+  let project = null, total = 0, t = 0, playing = true, guides = false, last = performance.now();
+  const list = await (await fetch('/api/projects')).json();
+  list.forEach((f) => { const o = document.createElement('option'); o.value = f; o.textContent = f; sel.appendChild(o); });
+  async function load(f) {
+    await new Promise((res, rej) => { const s = document.createElement('script'); s.src = '/api/project?f=' + encodeURIComponent(f); s.onload = res; s.onerror = rej; document.body.appendChild(s); });
+    project = window.MM_PROJECT; window.MM_PROJECT = null;
+    total = MM.totalDuration(project);
+    const fmt = MM.FORMATS[project.meta.format]; canvas.width = project.meta.w || fmt.w; canvas.height = project.meta.h || fmt.h;
+    scrub.max = total; t = 0;
+    metaEl.textContent = `${canvas.width}×${canvas.height} · ${total.toFixed(2)}s · ${project.scenes.length} scenes`;
+  }
+  sel.onchange = async () => { await load(sel.value); t = 0; playing = true; playBtn.textContent = 'Pause'; };
+  playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? 'Pause' : 'Play'; if (playing) last = performance.now(); };
+  guideBtn.onclick = () => { guides = !guides; guideBtn.classList.toggle('on', guides); };
+  scrub.oninput = () => { t = parseFloat(scrub.value); playing = false; playBtn.textContent = 'Play'; };
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (playing && project) { t += dt; if (t > total) t = 0; scrub.value = t; }
+    if (project) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
+      MM.renderFrame(ctx, project, t, window.MM_LIB, { guides });
+      timeEl.textContent = t.toFixed(2) + 's / ' + total.toFixed(2) + 's';
+    }
+    requestAnimationFrame(frame);
+  }
+  await load(list[0]);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
